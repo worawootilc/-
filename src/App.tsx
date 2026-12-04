@@ -34,14 +34,19 @@ export default function App() {
 
   const [showEndpointModal, setShowEndpointModal] = useState(false);
   const [endpointInput, setEndpointInput] = useState('');
+  const [endpointError, setEndpointError] = useState<string | null>(null);
   const [customActive, setCustomActive] = useState(() => isUsingCustomGasUrl());
 
   const applyApiData = useCallback((data: SportsApiResponse) => {
-    setRoster(data.roster);
+    if (data.roster.length > 0) {
+      setRoster(data.roster);
+    }
     if (data.sports.length > 0) {
       setSports(data.sports);
     }
-    setRegistrations(data.registrations);
+    setRegistrations((prev) =>
+      data.registrations.length > 0 || data.roster.length > 0 ? data.registrations : prev,
+    );
     setSportSummary(data.sportSummary);
     setPersonSummary(data.personSummary);
   }, []);
@@ -80,11 +85,38 @@ export default function App() {
   const handleOpenEndpointModal = () => {
     const active = getActiveEndpointUrl();
     setEndpointInput(active === '/api/sports' ? '' : active);
+    setEndpointError(null);
     setShowEndpointModal(true);
   };
 
   const handleSaveEndpoint = () => {
-    setCustomGasUrl(endpointInput);
+    let trimmed = endpointInput.trim();
+    if (trimmed) {
+      // Auto-clean accidentally pasted duplicate URLs (e.g. .../exechttps://.../exec)
+      const secondHttpIdx = trimmed.indexOf('https://', 8);
+      if (secondHttpIdx > 0) {
+        trimmed = trimmed.slice(0, secondHttpIdx).trim();
+        setEndpointInput(trimmed);
+      }
+      if (trimmed.includes('docs.google.com/spreadsheets')) {
+        setEndpointError(
+          'ลิงก์นี้เป็นลิงก์หน้า Google Sheet (docs.google.com) ไม่สามารถใช้งานโดยตรงได้ กรุณา Deploy Apps Script เป็น Web App แล้วนำลิงก์ https://script.google.com/macros/s/.../exec มาวางแทน',
+        );
+        return;
+      }
+      if (trimmed.includes('script.google.com') && trimmed.includes('/projects/')) {
+        setEndpointError(
+          'ลิงก์นี้เป็นลิงก์หน้าแก้ไขโปรเจกต์ Apps Script — กรุณากด "ทำให้ใช้งานได้ (Deploy)" > "เว็บแอป" แล้วคัดลอกลิงก์ที่ลงท้ายด้วย /exec มาวางแทน',
+        );
+        return;
+      }
+      if (!/^https?:\/\//i.test(trimmed)) {
+        setEndpointError('กรุณาวาง URL ที่ขึ้นต้นด้วย https:// (เช่น https://script.google.com/macros/s/.../exec)');
+        return;
+      }
+    }
+    setEndpointError(null);
+    setCustomGasUrl(trimmed);
     setCustomActive(isUsingCustomGasUrl());
     setShowEndpointModal(false);
     void loadAll();
@@ -241,29 +273,37 @@ export default function App() {
               </button>
             </div>
             <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-              วาง URL ของ Google Apps Script Web App (SHEET_API_URL) เพื่ออ่านและบันทึกข้อมูลลง Google Sheet
-              โดยส่งข้อมูลแบบ text/plain;charset=utf-8 หรือเว้นว่างไว้เพื่อใช้ฐานข้อมูลในเซิร์ฟเวอร์
+              วาง URL ของ <strong>Google Apps Script Web App</strong> (ไม่ใช่ลิงก์หน้า docs.google.com/spreadsheets)
+              หรือเว้นว่างไว้เพื่อใช้ฐานข้อมูลในเซิร์ฟเวอร์
             </p>
             <input
-              type="url"
+              type="text"
+              autoFocus
               value={endpointInput}
-              onChange={(e) => setEndpointInput(e.target.value)}
+              onChange={(e) => {
+                setEndpointInput(e.target.value);
+                setEndpointError(null);
+              }}
               placeholder="https://script.google.com/macros/s/.../exec"
               className="mt-4 w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
             />
+            {endpointError && (
+              <p className="mt-2 text-xs text-red-600 leading-relaxed">{endpointError}</p>
+            )}
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setEndpointInput('');
+                  setEndpointError(null);
                   setCustomGasUrl('');
-                  setCustomActive(false);
+                  setCustomActive(isUsingCustomGasUrl());
                   setShowEndpointModal(false);
                   void loadAll();
                 }}
                 className="px-3.5 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100"
               >
-                ใช้เซิร์ฟเวอร์ในระบบ
+                ใช้ค่าเริ่มต้นของระบบ
               </button>
               <button
                 type="button"

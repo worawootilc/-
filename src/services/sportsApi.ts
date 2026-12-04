@@ -11,7 +11,8 @@ import type {
   SportsApiResponse,
 } from '../types/sports';
 
-export const SHEET_API_URL = ' ';
+export const SHEET_API_URL =
+  'https://script.google.com/macros/s/AKfycbwGN9rgHWea4vrFjFJWr5CTdcDYz00z44_S4x92sEs0QtBo4h9nqEY4Nx7KQOl2-Hqt9w/exec';
 const GAS_STORAGE_KEY = 'sports_gas_endpoint_url';
 
 export function getActiveEndpointUrl(): string {
@@ -182,7 +183,7 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
   const registrations: RegistrationRecord[] = rawRegs
     .map((item) => {
       const r = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
-      const weightRaw = r.weight ?? r['น้ำหนัก'];
+      const weightRaw = r.weight ?? r['น้ำหนัก (กก.)'] ?? r['น้ำหนัก'];
       const weightNum =
         weightRaw === '' || weightRaw === null || weightRaw === undefined ? null : Number(weightRaw);
       const roles = extractRolesFromRegistration(r, sports);
@@ -320,7 +321,7 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
           }
         }
 
-        const weightRaw = p.weight ?? p['น้ำหนัก'];
+        const weightRaw = p.weight ?? p['น้ำหนัก (กก.)'] ?? p['น้ำหนัก'];
         const weightNum =
           weightRaw === '' || weightRaw === null || weightRaw === undefined ? null : Number(weightRaw);
         const totalSports = toNumber(
@@ -434,7 +435,42 @@ async function postSheetAction(
   if (!res.ok || data.ok === false || data.success === false) {
     throw new Error(String(data.message || data.error || `ดำเนินการไม่สำเร็จ (${res.status})`));
   }
-  return normalizeApiResponse(data);
+
+  const hasSummaryOrRoster =
+    Array.isArray(data.personSummary) ||
+    Array.isArray(data.sportSummary) ||
+    Array.isArray(data.registrations) ||
+    Array.isArray(data.roster);
+
+  if (!hasSummaryOrRoster) {
+    const latest = await fetchSportsData();
+    return {
+      ...latest,
+      message: typeof data.message === 'string' ? data.message : latest.message,
+    };
+  }
+
+  const normalized = normalizeApiResponse(data);
+  if (normalized.roster.length === 0 || normalized.personSummary.length === 0) {
+    try {
+      const latest = await fetchSportsData();
+      return {
+        ...latest,
+        sportSummary:
+          Array.isArray(data.sportSummary) && normalized.sportSummary.length > 0
+            ? normalized.sportSummary
+            : latest.sportSummary,
+        personSummary:
+          Array.isArray(data.personSummary) && normalized.personSummary.length > 0
+            ? normalized.personSummary
+            : latest.personSummary,
+        message: normalized.message ?? latest.message,
+      };
+    } catch {
+      return normalized;
+    }
+  }
+  return normalized;
 }
 
 export async function addRosterName(payload: AddNamePayload): Promise<SportsApiResponse> {
